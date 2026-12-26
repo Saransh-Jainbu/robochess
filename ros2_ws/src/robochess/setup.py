@@ -18,7 +18,7 @@ setup(
     zip_safe=True,
     maintainer="RoboChess team",
     description="RoboChess: vision-guided autonomous chess player on a Techman TM5 arm.",
-    license="MIT",
+    license="Apache-2.0",
     entry_points={
         "console_scripts": [
             "robochess_cli = robochess.cli:main",

@@ -125,3 +125,7 @@ scripts/                   setup, arm check, launcher install
 
 The board geometry, photo pose and gripper model in this repository describe our own lab setup.
 Recalibrate them for yours.
+
+## License
+
+[Apache 2.0](LICENSE)
