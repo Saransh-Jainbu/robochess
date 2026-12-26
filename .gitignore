@@ -1,0 +1,16 @@
+ros2_ws/build/
+ros2_ws/install/
+ros2_ws/log/
+ros2_ws/src/tmr_ros2/
+__pycache__/
+*.pyc
+.pytest_cache/
+dashboard/robochess-dashboard
+captures/
+voices/
+dashboard/robochess
+*.mp4
+RoboChess_Update.pptx
+ros2_ws/src/robochess/config/game_state.json
+models/
+RoboChess_Final.pptx

@@ -1,0 +1,31 @@
+# Board calibration in the TM5 robot BASE frame (millimetres).
+# PLACEHOLDER VALUES — replace after jogging the TCP to each square centre in TMflow.
+# See docs/SETUP.md, "Board calibration".
+board:
+  a1: [540.2, 183.9, 0.9]     # centre of square a1 (robot's view: human's left corner)
+  h1: [383.5, 339.3, 0.9]     # centre of square h1
+  a8: [383.6, 23.2, 0.9]     # centre of square a8
+  seam_mm: 3.3          # folding seam between ranks 4 and 5
+  graveyard: [278.5, 363.5, 0.9]   # upper plate CENTRE (Hough circle on the 2026-12-15 photo, r=58 mm); re-find if bumped
+  reserve:   [200.7, 282.7, 0.9]   # lower plate CENTRE (spare queens; overflow ring for captures)
+  safe_height: 120.0            # travel height above board surface
+  grasp_height:                 # where the gripper closes, above surface
+    p: 15.0                     # 2026-12-15: 15 mm avoids the queen on d1 (10 mm touched it); 8 mm scraped
+    n: 21.0                     # UNTESTED estimate: ~60 % of knight 35 mm
+    b: 20.0                     # 2026-12-15 verified on c1 with wrist 88 deg
+    r: 23.0                     # 2026-12-15 verified on a1 beside the queen (wrist 43 deg); 17 collided with the pawn on a2
+    q: 26.0                     # UNTESTED estimate: ~60 % of queen 44 mm
+    k: 29.0                     # UNTESTED estimate: ~60 % of king 49 mm
+  tool_rpy: [180.0, 0.0, 133.0]  # tool pointing straight down; rz matches the wrist angle used in calibration
+
+robot:
+  model: tm5-900                # confirmed from arm label
+  ip: 192.168.0.XX              # set to what TMflow shows under System > Network
+  ptp_speed_pct: 20
+  line_speed_mm_s: 100
+  gripper_pin: 0                # End Module DO0: ON = close, OFF = open (tested 2026-11-30)
+  tcp: [0.0, 0.0, 115.0, 0.0, 0.0, 0.0]   # fingertips, measured 115 mm from flange; set via ChangeTCP
+
+engine:
+  skill_level: 10
+  think_time: 0.5
