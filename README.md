@@ -1,147 +1,127 @@
-# RoboChess
+<div align="center">
 
-Vision-guided autonomous chess player on a Techman TM5 arm.
-Intelligent Robot and Automation Lab, NTU.
+# ♞ RoboChess
 
-```
-human move ─┐                       ┌─> TM5 pick/place ─> physical board
-(camera)    ├─> python-chess ─> Stockfish ─> move planner
-voice  ─────┘      (legal?)                └─> TTS "I play e7 to e5"
-```
+**A robot arm that plays chess with you on a real board, by hand or by voice.**
 
-## Layout
+Techman TM5-900 · ROS 2 Humble · OpenCV · Stockfish · Go
+<br>Intelligent Robot and Automation Lab, National Taiwan University
 
-```
-robochess/
-├── ros2_ws/src/robochess/        ROS 2 (ament_python) package
-│   ├── robochess/core/           hardware-independent logic (no ROS imports)
-│   │   ├── game.py               board state + Stockfish (moves, eval, hints)  (AI / chess)
-│   │   ├── move_detection.py     camera occupancy -> legal move                (vision)
-│   │   ├── voice_parser.py       "knight to f3" -> Nf3                         (voice)
-│   │   ├── move_planner.py       chess move -> pick/place actions              (robotics)
-│   │   ├── board_geometry.py     square -> robot XYZ from calibration          (robotics)
-│   │   └── arm.py                Arm interface + DryRunArm
-│   ├── robochess/server.py       game server + JSON API for the dashboard
-│   ├── robochess/tm_arm.py       real TM5 backend (tm_driver, TMscript)
-│   ├── robochess/tm_camera_server.py  receives wrist-camera frames from TMvision
-│   ├── robochess/tts.py          robot voice (Piper neural TTS)
-│   ├── robochess/vision_node.py  live camera → automatic move detection (port 8770)
-│   ├── robochess/vision/         board warp, change scores, motion gate, simulated camera
-│   ├── robochess/{wrist_test,arm_smoke_test,calibrate_board,read_tip}.py  bring-up tools
-│   ├── config/board.yaml         board calibration, robot IP, TCP, engine settings
-│   └── launch/tm_driver.launch.py
-├── dashboard/                    Go laptop app (single binary, web UI embedded)
-│   ├── main.go                   flags + wiring
-│   ├── hub.go                    Server-Sent Events fan-out to browsers
-│   ├── backend.go                proxy + live state from the game server
-│   ├── telemetry.go              TM5 Ethernet Slave client (port 5891) + simulator
-│   ├── camera.go                 serves the newest wrist-camera frame
-│   ├── supervisor.go             desktop app: starts/stops the Python game server
-│   ├── window_app.go             native window (WebKitGTK, built with -tags app)
-│   ├── vision.go                 proxy + live status for the vision node
-│   └── web/                      UI: index.html, app.css, app.js, pieces.js
-├── scripts/
-│   ├── setup_ubuntu.sh           ROS 2 Humble, MoveIt 2, Stockfish, TM driver (needs sudo)
-│   ├── check_arm.sh              network + TMflow port check
-│   └── fake_tm_slave.py          fake robot telemetry stream for developing without the arm
-├── tests/                        pytest, runs without ROS or hardware
-└── docs/                         SETUP.md (bring-up), PROGRESS.md (log + next steps)
-```
+[**▶ Watch the demo**](https://youtu.be/Ko17N9ukJVM) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Running the real arm](#running-the-real-arm)
+
+[![Watch the demo video](docs/media/demo.jpg)](https://youtu.be/Ko17N9ukJVM)
+
+</div>
+
+## In action
+
+![The arm playing its move, at 3x speed](docs/media/arm.gif)
+
+You move a piece on an ordinary board: no sensors, no markers. The camera on the robot's wrist sees the
+move, Stockfish picks a reply, and the arm plays it, captures included.
+
+## Features
+
+- **Plays on a real board.** One wrist camera finds the board, all 64 squares and both capture plates.
+- **Detects your move by itself** and accepts it only if it is legal; otherwise it asks you to put the pieces back.
+- **Voice mode.** Say *"pawn e2 to e4"* and the arm makes your move, then answers with its own. Speech
+  recognition runs offline.
+- **Collision-aware picking.** Before every pick it chooses a wrist angle and grip height that clear the neighbours.
+- **Talks** with an offline neural voice (Piper).
+- **Desktop app** showing the game, the robot's current step, live arm telemetry, the camera and an event log.
+- **Recovers from trouble:** pause, resume, "Done by hand" for a move the arm cannot make, one-click re-calibration,
+  and the game is saved across restarts.
+- **Runs without a robot**, with a simulated arm.
 
 ## Desktop app
 
-```bash
-make install-app     # builds the app and adds "RoboChess" to the Ubuntu app grid (no sudo)
+![The desktop app during a simulated game](docs/media/app.png)
+
+## How it works
+
+```mermaid
+flowchart LR
+    H([Your move<br>hand or voice]) --> V[Perceive<br>wrist camera + OpenCV<br>Whisper]
+    V --> R{Legal?<br>python-chess}
+    R -- no --> W([Warn and wait])
+    R -- yes --> S[Decide<br>Stockfish]
+    S --> P[Plan<br>grasp planner]
+    P --> A[Act<br>TM5-900 via ROS 2]
+    A --> B([Real board])
 ```
 
-Click **RoboChess** in the app grid (or pin it to the dock). It opens in its own window, starts the
-game server (Stockfish + the Piper voice) automatically, and stops it when you close the window.
-Right-click the icon for **Start with simulated arm** or **Open in web browser instead**.
-Phones and other laptops can still open `http://<laptop>:8088` if the app is started with `-listen 0.0.0.0:8088`.
+### Seeing the board
 
-The robot's voice is [Piper](https://github.com/OHF-Voice/piper1-gpl), a free, offline neural TTS engine
-(voice `en_US-lessac-medium`, downloaded by `scripts/setup_ubuntu.sh` into `voices/`). Without it the app
-falls back to the browser's voice.
+![Calibration photo with detected square centres and plates](docs/media/calibration.jpg)
 
-## Automatic move detection (camera)
+The board is located from its corner lattice and mapped with a homography (green dots are the computed square
+centres, yellow circles the capture plates). Each square is then classified as empty, white or black with
+classical image processing. Which piece is where comes from the game state, so no piece-recognition model is needed.
 
-Play on the real board, with no buttons: a fixed overhead camera watches the board, waits until your
-hand has left (about 1 s without motion), works out which squares changed, and matches that against the
-legal moves (captures, castling, en passant and promotion included). The move then appears in the app.
-After the robot moves, the camera checks that the piece landed where it should.
+### Not knocking pieces over
 
-```bash
-./dashboard/robochess -robot sim -camera sim         # simulation: virtual hand + arm, no hardware
-./dashboard/robochess -robot <robot-ip> -camera 2  # lab: overhead USB camera / Gemini 2 at /dev/video2
-CAMERA=2 make install-app                            # make the launcher start the camera too
-```
+![The grasp planner turning the wrist to clear a queen](docs/media/grasp.gif)
 
-First time with a real camera: open **Camera → Live board camera** and click the 4 outer corners of the
-board (a1, h1, h8, a8). They are saved in `config/vision.yaml`. **Re-sync board** tells the camera
-"the board is correct now" after fixing anything by hand.
+The gripper is wider than the gap between some pieces. The planner models the fingers, screws and neighbouring
+pieces, then turns the wrist or raises the grip until the pick is clear.
 
-Tested on the simulated camera: 480/480 random moves, plus special moves, a hand left over the board
-(never treated as a move) and ±10 % lighting changes. A real camera still needs testing in the lab,
-especially for glare and shadows.
+### Measured
 
-## Quick start (no robot needed)
+| | |
+|---|---|
+| Square occupancy, 93 saved photos | 99.26 % of 5,952 squares correct |
+| Picks the planner refused as unsafe | 2.9 % of 11,969 evaluated |
+
+Most occupancy errors came from a single photo where the board fit failed.
+
+## Quick start
+
+No robot needed. Requires Python 3.10, Go 1.18+ and Stockfish.
 
 ```bash
-make test test-go          # Python + Go tests
-make server                # terminal 1: game server on :8765 (simulated arm)
-make dashboard ROBOT=sim   # terminal 2: dashboard on http://localhost:8088
+sudo apt install stockfish
+pip install chess pytest numpy opencv-python pyyaml piper-tts
+make test test-go          # Python and Go tests
+make server                # terminal 1: game server, simulated arm
+make dashboard ROBOT=sim   # terminal 2: app at http://localhost:8088
 ```
 
-In the lab, use `make dashboard ROBOT=<robot-ip>` for live arm telemetry. To try the real
-telemetry code path without the arm, run `python3 scripts/fake_tm_slave.py` and then
-`make dashboard ROBOT=127.0.0.1`.
+## Running the real arm
 
-## Dashboard
+> ⚠️ The arm moves. Keep the E-stop in your hand, start slowly, and check hover positions before the first pick.
 
+1. **Workstation (once):** `bash scripts/setup_ubuntu.sh` installs ROS 2 Humble, the Techman driver and the
+   robot voice. For voice mode, also run:
+   ```bash
+   pip install faster-whisper
+   python3 -c "from faster_whisper import download_model; download_model('small.en', output_dir='models/faster-whisper-small.en')"
+   ```
+2. **Robot:** follow [docs/SETUP.md](docs/SETUP.md). The TMflow project loops a *Vision* node (sends the wrist
+   photo to the laptop, port 6189) and a *Listen* node (receives motion commands).
+3. **Start:** press Play in TMflow, then
+   ```bash
+   make app                                  # needs the GTK 3 and WebKitGTK development packages
+   cd dashboard && ./robochess -robot <robot-ip>
+   ```
+   The app starts the ROS driver, camera receiver and game server, and stops them when you close it.
+   The arm runs at 30 % speed by default; change it with `-server-args "--arm-speed 20"`.
 
-A Go app (standard library only) that serves the UI, proxies `/api/*` to the Python game server,
-and pushes live updates to every open browser over Server-Sent Events (`/events`).
+`make install-app` (with `ROBOT_IP=<robot-ip>`) adds RoboChess to the Ubuntu app grid.
 
-**Play**
-- drag-and-drop or click-to-move with legal-move dots, smooth piece animation, promotion picker
-- type or say moves: `e4`, `Nf3`, `knight to f3`, `castle kingside` (the mic button uses the browser's speech
-  recognition, so it appears in Chrome/Edge)
-- engine evaluation bar, hint arrow, takeback, resign, flip board, captured pieces with material count
-- move list with full history replay (←/→, Home/End), copy or download PGN
+## Project layout
 
-**Watch the robot**
-- **Perceive → Decide → Act** status, the robot's sentence, and each pick/place step as the arm executes it,
-  with the squares it's working on glowing on the board
-- **Arm tab:** live TM5 telemetry read straight from the robot (link, mode, speed, project, E-stop, errors,
-  gripper and end-effector I/O, joint angles, fingertip pose, frame rate). It's clearly labelled when simulated.
-- **Camera tab:** newest wrist-camera frame from `tm_camera_server`, click to enlarge
-- **Log tab:** every event (you, voice, camera, robot, arm, system) with filters
+```
+ros2_ws/src/robochess/     ROS 2 package
+  robochess/core/          chess logic, move detection, voice parsing, grasp planning (no ROS needed)
+  robochess/vision/        board finding and square occupancy
+  robochess/server.py      game server and JSON API
+  robochess/tm_arm.py      TM5 motion backend
+  config/                  board calibration and camera photo pose
+dashboard/                 Go desktop app with an embedded web UI
+tests/                     pytest suite, runs without ROS or hardware
+tools/                     experimental piece-classifier training (not used in play)
+scripts/                   setup, arm check, launcher install
+```
 
-**Comfort:** dark and light themes, move sounds, optional spoken announcements, keyboard shortcuts
-(`/` type a move · `h` hint · `u` takeback · `f` flip · `s` sound), and it works on a phone-width screen.
-
-
-Dashboard flags: `-listen 127.0.0.1:8088 -backend http://127.0.0.1:8765 -robot <ip|sim> -captures ../captures -open -dev`
-(`-dev` serves `web/` from disk, so UI edits show up on refresh without rebuilding).
-
-### Game server API
-
-| Method | Path | Body | |
-|---|---|---|---|
-| GET  | `/api/state`  | | full snapshot: FEN, squares, phase, moves, FEN history, eval, actions, log, ... |
-| GET  | `/api/pgn`    | | PGN of the current game |
-| POST | `/api/move`   | `{"text": "knight to f3", "source": "voice"}` | human move from any input |
-| POST | `/api/new`    | `{"skill": 0-20}` | new game |
-| POST | `/api/undo`   | | take back the last full move |
-| POST | `/api/hint`   | | engine suggestion for the human |
-| POST | `/api/resign` | | human resigns |
-| POST | `/api/pause`  | `{"paused": true}` | pause / resume the robot |
-| GET  | `/api/tts?text=…` | | robot voice as WAV (Piper); 503 if unavailable |
-
-The camera and voice nodes should post to `/api/move` with their own `source`, so the dashboard shows every
-input in one log. `python3 -m robochess.server --arm-step 0.12` sets how long each simulated arm motion takes
-(`0` = instant).
-
-## Hardware
-
-See [docs/SETUP.md](docs/SETUP.md).
+The board geometry, photo pose and gripper model in this repository describe our own lab setup.
+Recalibrate them for yours.
